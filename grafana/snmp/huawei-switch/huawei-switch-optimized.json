@@ -1,0 +1,2762 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": "-- Grafana --",
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "description": "华为交换机监控（job=consul-snmp_exporter，module=huawei-switch），适配 Grafana 7.1.4（schemaVersion 26）。指标口径说明：1) 设备过滤统一 instance 标签（SNMP 目标地址），job 变量默认锁定 consul-snmp_exporter（excludeAll 的单选，allValue 与查询同口径），单选设备后全部面板下钻同一台交换机；2) 字节计数器 rate([5m])×8 换 bps，不用 irate——snmp 抓取 60s 周期下 irate 只取最后两点，单次抓取抖动会被放大成尖刺，且曲线形态随时间范围变化；32 位 ifIn/OutOctets 回绕快（1Gbps 约 34 秒一圈），有 ifHC 优先 HC 无则回落 32 位（回落值仅作趋势参考）；3) ifDescr 在本环境是独立字符串指标（值恒 1、名字在同名标签），所有按接口的展示统一 on(instance, job, ifIndex) group_right() join ifDescr——不写 ignoring() 形式，因两侧标签集差异会导致静默丢数据；4) ipNetToMedia ARP 表即「接口 IP↔MAC」映射（类型 3=dynamic 4=static），可作为主机接入定位线索，但它是三层 ARP 缓存不是二层转发表，条目数远小于真实 MAC 表；5) 生成树 dot1dStpPortState 1~6 枚举映射中文并着色（forwarding 绿、blocking/listening/learning 黄、disabled/broken 红），ForwardTransitions 突增=端口反复学习/转发震荡，常伴随环路或链路闪断；6) 所有比率分母 clamp_min 兜底，不用比较运算符做除零保护（比较是过滤器，会把分母为 0 的时间点整段丢掉）；7) 布局：8 张 w3 概览卡片 + 设备信息 / 接口流量 / 接口明细 / 生成树 四分区；8) 变量按 up 动态发现（refresh:2），job 变量固定 current=consul-snmp_exporter（隐藏，首次加载即生效，避免链式变量空插值导致整页无数据），instance 变量默认 All（includeAll + allValue .*，allValue 与面板查询同口径，变量查询失败时兜底显示全部设备），interval 自定义变量默认 2m，时间范围默认 3h。",
+  "editable": true,
+  "graphTooltip": 1,
+  "links": [],
+  "panels": [
+    {
+      "collapsed": false,
+      "datasource": null,
+      "description": "交换机健康与规模一览：采集状态、运行时长、接口数与 UP/Down、双向带宽、错误丢弃口数、TCP 连接（8 张卡片，均带迷你趋势线）",
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "id": 100,
+      "panels": [],
+      "title": "概览 Overview",
+      "type": "row"
+    },
+    {
+      "cacheTimeout": null,
+      "datasource": "Prometheus",
+      "description": "本交换机 SNMP 抓取状态：1=正常、0=失联。为 0 时接口计数器停止更新，全部流量曲线一起消失，属采集链路问题而非网络中断。SNMP 走 UDP 161 且 60s 周期，单次超时偶发，短暂抖动可忽略。",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 3,
+        "x": 0,
+        "y": 1
+      },
+      "id": 1,
+      "interval": null,
+      "links": [],
+      "maxDataPoints": 200,
+      "options": {
+        "colorMode": "background",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "pluginVersion": "7.1.4",
+      "targets": [
+        {
+          "datasource": "Prometheus",
+          "expr": "min(up{job=~\"$job\", instance=~\"$instance\"}) or vector(0)",
+          "format": "time_series",
+          "instant": false,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "采集状态",
+          "refId": "A"
+        }
+      ],
+      "title": "采集状态",
+      "type": "stat"
+    },
+    {
+      "cacheTimeout": null,
+      "datasource": "Prometheus",
+      "description": "设备自本次启动以来的运行时长（sysUpTime，单位 timeticks=1/100 秒，×0.01 换算为秒后以 dtdurations 显示）。阈值语义：<1 天红（刚重启或反复重启）、<10 天橙（近期重启过）、>10 天绿。运行时长骤降=设备重启，结合「接口明细」的接口运行时间列可定位重启影响面。",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 1,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "#FF9830",
+                "value": 86400
+              },
+              {
+                "color": "green",
+                "value": 864000
+              }
+            ]
+          },
+          "unit": "dtdurations"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 3,
+        "x": 3,
+        "y": 1
+      },
+      "id": 32,
+      "interval": null,
+      "links": [],
+      "maxDataPoints": 200,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "pluginVersion": "7.1.4",
+      "targets": [
+        {
+          "datasource": "Prometheus",
+          "expr": "sysUpTime{job=~\"$job\", instance=~\"$instance\"} * 0.01",
+          "format": "time_series",
+          "instant": false,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "运行时长",
+          "refId": "A"
+        }
+      ],
+      "title": "运行时长",
+      "type": "stat"
+    },
+    {
+      "cacheTimeout": null,
+      "datasource": "Prometheus",
+      "description": "接口表条目数（ifOperStatus 序列数）。骤降通常是 ifTable 读取失败（团体名/ACL 调整）或接口表被设备侧限制，而不是接口真的消失；与 UP 数配合判断故障类型。",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 3,
+        "x": 6,
+        "y": 1
+      },
+      "id": 3,
+      "interval": null,
+      "links": [],
+      "maxDataPoints": 200,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "pluginVersion": "7.1.4",
+      "targets": [
+        {
+          "datasource": "Prometheus",
+          "expr": "count(ifOperStatus{job=~\"$job\", instance=~\"$instance\"}) or vector(0)",
+          "format": "time_series",
+          "instant": false,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "接口数",
+          "refId": "A"
+        }
+      ],
+      "title": "接口数",
+      "type": "stat"
+    },
+    {
+      "cacheTimeout": null,
+      "datasource": "Prometheus",
+      "description": "运行状态为 up(1) 的接口数。骤减=链路或对端故障；Down 卡片按「管理状态 up 但运行状态非 up」统计（管理性关闭的口不计入故障）。",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 3,
+        "x": 9,
+        "y": 1
+      },
+      "id": 4,
+      "interval": null,
+      "links": [],
+      "maxDataPoints": 200,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "pluginVersion": "7.1.4",
+      "targets": [
+        {
+          "datasource": "Prometheus",
+          "expr": "count(ifOperStatus{job=~\"$job\", instance=~\"$instance\"} == 1) or vector(0)",
+          "format": "time_series",
+          "instant": false,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "UP",
+          "refId": "A"
+        }
+      ],
+      "title": "UP 接口",
+      "type": "stat"
+    },
+    {
+      "cacheTimeout": null,
+      "datasource": "Prometheus",
+      "description": "管理状态为 up(1) 但运行状态非 up 的接口数，即「插了线/配置了但链路不通」的真实故障口（排除管理性 shutdown 的备用口）。大于 0 变红，结合「接口明细」表定位具体端口。注意未插线的空口 AdminStatus 通常也是 up，无法与故障口区分，本卡片的数字只代表「非 up 的已使能口数」，不全是故障。",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 3,
+        "x": 12,
+        "y": 1
+      },
+      "id": 5,
+      "interval": null,
+      "links": [],
+      "maxDataPoints": 200,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "pluginVersion": "7.1.4",
+      "targets": [
+        {
+          "datasource": "Prometheus",
+          "expr": "count(ifOperStatus{job=~\"$job\", instance=~\"$instance\"} != 1 and on(instance, job, ifIndex) ifAdminStatus{job=~\"$job\", instance=~\"$instance\"} == 1) or vector(0)",
+          "format": "time_series",
+          "instant": false,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "DOWN",
+          "refId": "A"
+        }
+      ],
+      "title": "Down 接口（含未使用）",
+      "type": "stat"
+    },
+    {
+      "cacheTimeout": null,
+      "datasource": "Prometheus",
+      "description": "入向总带宽（所有接口 ifHCInOctets 优先回落 ifInOctets 的 rate 之和 ×8）。与出向对比判断方向性：接入交换机通常下行（入）远大于上行。",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 1,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "bps"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 3,
+        "x": 15,
+        "y": 1
+      },
+      "id": 6,
+      "interval": null,
+      "links": [],
+      "maxDataPoints": 200,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "pluginVersion": "7.1.4",
+      "targets": [
+        {
+          "datasource": "Prometheus",
+          "expr": "sum(sum by (ifIndex) (rate(ifHCInOctets{job=~\"$job\", instance=~\"$instance\"}[5m]) or rate(ifInOctets{job=~\"$job\", instance=~\"$instance\"}[5m]))) * 8",
+          "format": "time_series",
+          "instant": false,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "入带宽",
+          "refId": "A"
+        }
+      ],
+      "title": "入带宽",
+      "type": "stat"
+    },
+    {
+      "cacheTimeout": null,
+      "datasource": "Prometheus",
+      "description": "出向总带宽（ifHCOutOctets 优先回落 ifOutOctets）。与入向长期不对称时结合业务方向判断：接入层正常，网关/上行口反向异常则查回程路径。",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 1,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "bps"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 3,
+        "x": 18,
+        "y": 1
+      },
+      "id": 7,
+      "interval": null,
+      "links": [],
+      "maxDataPoints": 200,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "pluginVersion": "7.1.4",
+      "targets": [
+        {
+          "datasource": "Prometheus",
+          "expr": "sum(sum by (ifIndex) (rate(ifHCOutOctets{job=~\"$job\", instance=~\"$instance\"}[5m]) or rate(ifOutOctets{job=~\"$job\", instance=~\"$instance\"}[5m]))) * 8",
+          "format": "time_series",
+          "instant": false,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "出带宽",
+          "refId": "A"
+        }
+      ],
+      "title": "出带宽",
+      "type": "stat"
+    },
+    {
+      "cacheTimeout": null,
+      "datasource": "Prometheus",
+      "description": "窗口内错误/丢弃速率非零的接口数（in/out errors + discards 合计 > 0.01 pps 视为非零）。大于 0 变红，具体端口与速率看「接口明细」表的错误列——偶发个位数 pps 多为正常噪声，持续增长才需要换线/换口。",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 3,
+        "x": 21,
+        "y": 1
+      },
+      "id": 8,
+      "interval": null,
+      "links": [],
+      "maxDataPoints": 200,
+      "options": {
+        "colorMode": "background",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "pluginVersion": "7.1.4",
+      "targets": [
+        {
+          "datasource": "Prometheus",
+          "expr": "count((sum by (ifIndex) (rate(ifInErrors{job=~\"$job\", instance=~\"$instance\"}[5m]) or ifOperStatus{job=~\"$job\", instance=~\"$instance\"} * 0) + sum by (ifIndex) (rate(ifOutErrors{job=~\"$job\", instance=~\"$instance\"}[5m]) or ifOperStatus{job=~\"$job\", instance=~\"$instance\"} * 0) + sum by (ifIndex) (rate(ifInDiscards{job=~\"$job\", instance=~\"$instance\"}[5m]) or ifOperStatus{job=~\"$job\", instance=~\"$instance\"} * 0) + sum by (ifIndex) (rate(ifOutDiscards{job=~\"$job\", instance=~\"$instance\"}[5m]) or ifOperStatus{job=~\"$job\", instance=~\"$instance\"} * 0)) > 0.01) or vector(0)",
+          "format": "time_series",
+          "instant": false,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "错误口数",
+          "refId": "A"
+        }
+      ],
+      "title": "错误接口数",
+      "type": "stat"
+    },
+    {
+      "collapsed": false,
+      "datasource": null,
+      "description": "设备身份（型号/主机名）与 ARP 表（接口 IP↔MAC 映射，主机接入定位线索）",
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 6
+      },
+      "id": 150,
+      "panels": [],
+      "title": "设备信息 Device",
+      "type": "row"
+    },
+    {
+      "columns": [],
+      "datasource": "Prometheus",
+      "description": "设备身份快照：sysName 主机名 / sysDescr 型号与版本（含 VRP 版本信息，升级核对时用）。多行时按 instance 区分（多选设备场景）。",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": null
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "交换机型号"
+            },
+            "properties": [
+              {
+                "id": "custom.align",
+                "value": "left"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 7
+      },
+      "id": 11,
+      "interval": null,
+      "links": [],
+      "maxDataPoints": 100,
+      "options": {
+        "showHeader": true,
+        "sortBy": []
+      },
+      "pluginVersion": "7.1.4",
+      "targets": [
+        {
+          "expr": "sysName{job=~\"$job\", instance=~\"$instance\"}",
+          "format": "table",
+          "instant": true,
+          "interval": "",
+          "legendFormat": "",
+          "refId": "A"
+        },
+        {
+          "expr": "sysDescr{job=~\"$job\", instance=~\"$instance\"}",
+          "format": "table",
+          "instant": true,
+          "interval": "",
+          "legendFormat": "",
+          "refId": "B"
+        }
+      ],
+      "timeFrom": null,
+      "timeShift": null,
+      "title": "设备信息",
+      "transformations": [
+        {
+          "id": "seriesToColumns",
+          "options": {
+            "byField": "instance"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Value": true,
+              "Value #A": true,
+              "Value #B": true,
+              "__name__": true,
+              "app": true,
+              "env": true,
+              "job": true,
+              "project": true,
+              "team": true
+            },
+            "indexByName": {
+              "Time": 5,
+              "Value #A": 8,
+              "Value #B": 9,
+              "__name__": 3,
+              "app": 4,
+              "env": 6,
+              "instance": 0,
+              "job": 5,
+              "project": 6,
+              "sysDescr": 2,
+              "sysName": 1,
+              "team": 7
+            },
+            "renameByName": {
+              "instance": "设备",
+              "sysDescr": "交换机型号",
+              "sysName": "主机名"
+            }
+          }
+        }
+      ],
+      "type": "table"
+    },
+    {
+      "columns": [],
+      "datasource": "Prometheus",
+      "description": "ARP 表瞬时快照：接口索引 / 对端 IP / 对端 MAC / 条目类型（dynamic 动态学习、static 静态绑定、invalid 无效）。这是三层 ARP 缓存（IP↔MAC 映射），不是二层 MAC 地址表——条目数远小于交换机真实 MAC 表；用于定位「某 IP 从哪个接口接入」，排查仿冒/冲突时同一 MAC 出现在多个 IP 上即告警线索。invalid(2) 条目=已被设备标记失效但未老化，正常应很快消失，长期残留可关注。",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": null
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "类型"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 90
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "from": "",
+                    "id": 0,
+                    "text": "other",
+                    "to": "",
+                    "type": 1,
+                    "value": "1"
+                  },
+                  {
+                    "from": "",
+                    "id": 1,
+                    "text": "invalid",
+                    "to": "",
+                    "type": 1,
+                    "value": "2"
+                  },
+                  {
+                    "from": "",
+                    "id": 2,
+                    "text": "dynamic",
+                    "to": "",
+                    "type": 1,
+                    "value": "3"
+                  },
+                  {
+                    "from": "",
+                    "id": 3,
+                    "text": "static",
+                    "to": "",
+                    "type": 1,
+                    "value": "4"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "IP"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 140
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "MAC"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 170
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 7
+      },
+      "id": 19,
+      "interval": null,
+      "options": {
+        "showHeader": true
+      },
+      "pluginVersion": "7.1.4",
+      "targets": [
+        {
+          "expr": "ipNetToMediaPhysAddress{job=~\"$job\", instance=~\"$instance\"}",
+          "format": "table",
+          "instant": true,
+          "interval": "",
+          "legendFormat": "",
+          "refId": "A"
+        },
+        {
+          "expr": "avg(ipNetToMediaType{job=~\"$job\", instance=~\"$instance\"}) without(ipNetToMediaIfIndex)",
+          "format": "table",
+          "instant": true,
+          "interval": "",
+          "legendFormat": "",
+          "refId": "B"
+        }
+      ],
+      "timeFrom": null,
+      "timeShift": null,
+      "title": "ARP 表（IP↔MAC）",
+      "transformations": [
+        {
+          "id": "seriesToColumns",
+          "options": {
+            "byField": "ipNetToMediaNetAddress"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Value": true,
+              "Value #A": true,
+              "__name__": true,
+              "app": true,
+              "env": true,
+              "instance": true,
+              "job": true,
+              "project": true,
+              "team": true
+            },
+            "indexByName": {
+              "Time": 4,
+              "Value #A": 12,
+              "Value #B": 3,
+              "__name__": 5,
+              "app": 6,
+              "env": 7,
+              "instance": 8,
+              "ipNetToMediaIfIndex": 2,
+              "ipNetToMediaNetAddress": 0,
+              "ipNetToMediaPhysAddress": 1,
+              "job": 9,
+              "project": 10,
+              "team": 11
+            },
+            "renameByName": {
+              "Value #B": "类型",
+              "ipNetToMediaIfIndex": "接口索引",
+              "ipNetToMediaNetAddress": "IP",
+              "ipNetToMediaPhysAddress": "MAC"
+            }
+          }
+        }
+      ],
+      "type": "table"
+    },
+    {
+      "collapsed": false,
+      "datasource": null,
+      "description": "接口级双向带宽趋势与 TopN，64 位计数器优先",
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 14
+      },
+      "id": 200,
+      "panels": [],
+      "title": "接口流量 Traffic",
+      "type": "row"
+    },
+    {
+      "aliasColors": {},
+      "bars": false,
+      "dashLength": 10,
+      "dashes": false,
+      "datasource": "Prometheus",
+      "description": "全接口双向流量，上行（OUT）画在负半轴。IN=设备接收（网络下行方向）、OUT=设备发送。64 位 ifHCIn/OutOctets 优先、32 位回落（回读数仅作趋势参考，高速口回绕会低估速率）；曲线与「接口明细」表按 ifIndex 对应，排查某口异常先在此看形态再下钻明细。",
+      "fill": 1,
+      "fillGradient": 0,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 15
+      },
+      "hiddenSeries": false,
+      "id": 2,
+      "interval": "$interval",
+      "legend": {
+        "alignAsTable": true,
+        "avg": true,
+        "current": true,
+        "hideEmpty": true,
+        "hideZero": true,
+        "max": true,
+        "min": false,
+        "rightSide": true,
+        "show": true,
+        "sort": "max",
+        "sortDesc": true,
+        "total": false,
+        "values": true
+      },
+      "lines": true,
+      "linewidth": 1,
+      "links": [],
+      "nullPointMode": "null",
+      "percentage": false,
+      "pluginVersion": "7.1.4",
+      "pointradius": 2,
+      "points": false,
+      "renderer": "flot",
+      "seriesOverrides": [
+        {
+          "alias": "/OUT:.*/",
+          "transform": "negative-Y"
+        }
+      ],
+      "spaceLength": 10,
+      "stack": false,
+      "steppedLine": true,
+      "targets": [
+        {
+          "expr": "sum by (instance, job, ifIndex, ifDescr) ((rate(ifHCInOctets{job=~\"$job\", instance=~\"$instance\"}[5m]) or rate(ifInOctets{job=~\"$job\", instance=~\"$instance\"}[5m])) * on(instance, job, ifIndex) group_right() ifDescr{job=~\"$job\", instance=~\"$instance\"}) * 8",
+          "format": "time_series",
+          "hide": false,
+          "instant": false,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "IN: {{ifDescr}}",
+          "refId": "A"
+        },
+        {
+          "expr": "sum by (instance, job, ifIndex, ifDescr) ((rate(ifHCOutOctets{job=~\"$job\", instance=~\"$instance\"}[5m]) or rate(ifOutOctets{job=~\"$job\", instance=~\"$instance\"}[5m])) * on(instance, job, ifIndex) group_right() ifDescr{job=~\"$job\", instance=~\"$instance\"}) * 8",
+          "format": "time_series",
+          "hide": false,
+          "instant": false,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "OUT: {{ifDescr}}",
+          "refId": "C"
+        }
+      ],
+      "thresholds": [],
+      "timeFrom": null,
+      "timeRegions": [],
+      "timeShift": null,
+      "title": "接口流量（双向）",
+      "tooltip": {
+        "shared": false,
+        "sort": 0,
+        "value_type": "individual"
+      },
+      "transformations": [],
+      "type": "graph",
+      "xaxis": {
+        "buckets": null,
+        "mode": "time",
+        "name": null,
+        "show": true,
+        "values": []
+      },
+      "yaxes": [
+        {
+          "format": "bps",
+          "label": "bps",
+          "logBase": 1,
+          "max": null,
+          "min": null,
+          "show": true
+        },
+        {
+          "format": "short",
+          "label": null,
+          "logBase": 1,
+          "max": null,
+          "min": null,
+          "show": false
+        }
+      ],
+      "yaxis": {
+        "align": false,
+        "alignLevel": null
+      }
+    },
+    {
+      "aliasColors": {},
+      "bars": false,
+      "dashLength": 10,
+      "dashes": false,
+      "datasource": "Prometheus",
+      "description": "利用率最高的 10 个接口（双向合计 ÷ 协商速率）。协商速率优先 ifHighSpeed（Mbps，可表示 >4.29Gbps）、回落 ifSpeed（bps，32 位上限 4.29Gbps），都缺失按 1Mbps 兜底——出现 >100% 通常是设备上报协商速率失真（或聚合口只报单成员速率），不是真的超载。用于快速定位带宽热点口。",
+      "fill": 1,
+      "fillGradient": 0,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 15
+      },
+      "hiddenSeries": false,
+      "id": 22,
+      "interval": "$interval",
+      "legend": {
+        "alignAsTable": true,
+        "avg": true,
+        "current": true,
+        "hideEmpty": true,
+        "hideZero": true,
+        "max": true,
+        "min": false,
+        "rightSide": true,
+        "show": true,
+        "sort": "max",
+        "sortDesc": true,
+        "total": false,
+        "values": true
+      },
+      "lines": true,
+      "linewidth": 1,
+      "links": [],
+      "nullPointMode": "null",
+      "percentage": false,
+      "pluginVersion": "7.1.4",
+      "pointradius": 2,
+      "points": false,
+      "renderer": "flot",
+      "seriesOverrides": [],
+      "spaceLength": 10,
+      "stack": false,
+      "steppedLine": true,
+      "targets": [
+        {
+          "expr": "topk(10, (((sum by (instance, job, ifIndex) (rate(ifHCInOctets{job=~\"$job\", instance=~\"$instance\"}[5m]) or rate(ifInOctets{job=~\"$job\", instance=~\"$instance\"}[5m]))) + (sum by (instance, job, ifIndex) (rate(ifHCOutOctets{job=~\"$job\", instance=~\"$instance\"}[5m]) or rate(ifOutOctets{job=~\"$job\", instance=~\"$instance\"}[5m])))) / on(instance, job, ifIndex) group_right() sum by (instance, job, ifIndex) (clamp_min((ifHighSpeed{job=~\"$job\", instance=~\"$instance\"} * 1000000) or (ifSpeed{job=~\"$job\", instance=~\"$instance\"} * 1), 1e6)) / on(instance, job, ifIndex) group_right() max by (instance, job, ifIndex, ifDescr) (ifDescr{job=~\"$job\", instance=~\"$instance\"})))",
+          "format": "time_series",
+          "hide": false,
+          "instant": false,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "{{ifDescr}}",
+          "refId": "A"
+        }
+      ],
+      "thresholds": [],
+      "timeFrom": null,
+      "timeRegions": [],
+      "timeShift": null,
+      "title": "接口利用率 Top10",
+      "tooltip": {
+        "shared": false,
+        "sort": 0,
+        "value_type": "individual"
+      },
+      "transformations": [],
+      "type": "graph",
+      "xaxis": {
+        "buckets": null,
+        "mode": "time",
+        "name": null,
+        "show": true,
+        "values": []
+      },
+      "yaxes": [
+        {
+          "decimals": 1,
+          "format": "percentunit",
+          "label": "利用率",
+          "logBase": 1,
+          "max": null,
+          "min": 0,
+          "show": true
+        },
+        {
+          "format": "short",
+          "label": null,
+          "logBase": 1,
+          "max": null,
+          "min": null,
+          "show": false
+        }
+      ],
+      "yaxis": {
+        "align": false,
+        "alignLevel": null
+      }
+    },
+    {
+      "collapsed": false,
+      "datasource": null,
+      "description": "路由表（左）与生成树逐端口明细（右）并排快照",
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 23
+      },
+      "id": 350,
+      "panels": [],
+      "title": "路由表与生成树明细 Routing & STP",
+      "type": "row"
+    },
+    {
+      "columns": [],
+      "datasource": "Prometheus",
+      "description": "IPv4 路由表瞬时快照（inetCidrRouteTable）：目标地址/掩码长度 → 下一跳 → 出接口 → 协议（local 直连 / netmgmt 静态 / ospf / rip / isis）→ 类型（local 本机接口、remote 间接路由）→ 状态（active 生效）。可用于核对三层网关位置：某网段流量异常时先看本表该网段的下一跳是否符合预期；同网段出现两条 active 路由且下一跳不同，通常是双网关/主备切换中间态。注意本表是控制面视图，与二层 MAC 表无关；原版同款面板保留全部列与枚举映射。",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": null
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "更新时间"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 100
+              },
+              {
+                "id": "unit",
+                "value": "s"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "下一跳地址"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 120
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "目标地址掩码"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 100
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "目标地址"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 120
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "路由协议"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "from": "",
+                    "id": 0,
+                    "text": "other",
+                    "to": "",
+                    "type": 1,
+                    "value": "1"
+                  },
+                  {
+                    "from": "",
+                    "id": 1,
+                    "text": "local",
+                    "to": "",
+                    "type": 1,
+                    "value": "2"
+                  },
+                  {
+                    "from": "",
+                    "id": 2,
+                    "text": "netmgmt",
+                    "to": "",
+                    "type": 1,
+                    "value": "3"
+                  },
+                  {
+                    "from": "",
+                    "id": 3,
+                    "text": "rip",
+                    "to": "",
+                    "type": 1,
+                    "value": "8"
+                  },
+                  {
+                    "from": "",
+                    "id": 4,
+                    "text": "isis",
+                    "to": "",
+                    "type": 1,
+                    "value": "9"
+                  },
+                  {
+                    "from": "",
+                    "id": 5,
+                    "text": "ospf",
+                    "to": "",
+                    "type": 1,
+                    "value": "13"
+                  }
+                ]
+              },
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "路由状态"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "from": "",
+                    "id": 0,
+                    "text": "active",
+                    "to": "",
+                    "type": 1,
+                    "value": "1"
+                  },
+                  {
+                    "from": "",
+                    "id": 1,
+                    "text": "notInService",
+                    "to": "",
+                    "type": 1,
+                    "value": "2"
+                  },
+                  {
+                    "from": "",
+                    "id": 2,
+                    "text": "notReady",
+                    "to": "",
+                    "type": 1,
+                    "value": "3"
+                  },
+                  {
+                    "from": "",
+                    "id": 3,
+                    "text": "createAndGo",
+                    "to": "",
+                    "type": 1,
+                    "value": "4"
+                  },
+                  {
+                    "from": "",
+                    "id": 4,
+                    "text": "createAndWait",
+                    "to": "",
+                    "type": 1,
+                    "value": "5"
+                  },
+                  {
+                    "from": "",
+                    "id": 5,
+                    "text": "destroy",
+                    "to": "",
+                    "type": 1,
+                    "value": "6"
+                  }
+                ]
+              },
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "接口索引"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 70
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "路由类型"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "from": "",
+                    "id": 0,
+                    "text": "other",
+                    "to": "",
+                    "type": 1,
+                    "value": "1"
+                  },
+                  {
+                    "from": "",
+                    "id": 1,
+                    "text": "reject",
+                    "to": "",
+                    "type": 1,
+                    "value": "2"
+                  },
+                  {
+                    "from": "",
+                    "id": 2,
+                    "text": "local",
+                    "to": "",
+                    "type": 1,
+                    "value": "3"
+                  },
+                  {
+                    "from": "",
+                    "id": 3,
+                    "text": "remote",
+                    "to": "",
+                    "type": 1,
+                    "value": "4"
+                  }
+                ]
+              },
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 24
+      },
+      "id": 17,
+      "options": {
+        "showHeader": true
+      },
+      "pluginVersion": "7.1.4",
+      "targets": [
+        {
+          "expr": "inetCidrRouteAge{job=~\"$job\", instance=~\"$instance\"}",
+          "format": "table",
+          "instant": true,
+          "interval": "",
+          "legendFormat": "",
+          "refId": "A"
+        },
+        {
+          "expr": "avg(inetCidrRouteProto{job=~\"$job\", instance=~\"$instance\"}) without(inetCidrRouteNextHop,inetCidrRoutePfxLen,inetCidrRoutePolicy,job,project,team)",
+          "format": "table",
+          "instant": true,
+          "interval": "",
+          "legendFormat": "",
+          "refId": "B"
+        },
+        {
+          "expr": "avg(inetCidrRouteIfIndex{job=~\"$job\", instance=~\"$instance\"}) without(inetCidrRouteNextHop,inetCidrRoutePfxLen,inetCidrRoutePolicy,job,project,team)",
+          "format": "table",
+          "instant": true,
+          "interval": "",
+          "legendFormat": "",
+          "refId": "C"
+        },
+        {
+          "expr": "avg(inetCidrRouteStatus{job=~\"$job\", instance=~\"$instance\"}) without(inetCidrRouteNextHop,inetCidrRoutePfxLen,inetCidrRoutePolicy,job,project,team)",
+          "format": "table",
+          "instant": true,
+          "interval": "",
+          "legendFormat": "",
+          "refId": "D"
+        },
+        {
+          "expr": "avg(inetCidrRouteType{job=~\"$job\", instance=~\"$instance\"}) without(inetCidrRouteNextHop,inetCidrRoutePfxLen,inetCidrRoutePolicy,job,project,team)",
+          "format": "table",
+          "instant": true,
+          "interval": "",
+          "legendFormat": "",
+          "refId": "E"
+        }
+      ],
+      "timeFrom": null,
+      "timeShift": null,
+      "title": "路由表",
+      "transformations": [
+        {
+          "id": "seriesToColumns",
+          "options": {
+            "byField": "inetCidrRouteDest"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "app": true,
+              "env": true,
+              "inetCidrRoutePfxLen": false,
+              "inetCidrRoutePolicy": true,
+              "instance": true,
+              "job": true,
+              "project": true,
+              "team": true
+            },
+            "indexByName": {
+              "Time": 4,
+              "Value": 3,
+              "__name__": 5,
+              "app": 6,
+              "env": 7,
+              "inetCidrRouteDest": 0,
+              "inetCidrRouteNextHop": 2,
+              "inetCidrRoutePfxLen": 1,
+              "inetCidrRoutePolicy": 8,
+              "instance": 9,
+              "job": 10,
+              "project": 11,
+              "team": 12
+            },
+            "renameByName": {
+              "Time": "",
+              "Value": "路由更新时间",
+              "Value #A": "更新时间",
+              "Value #B": "路由协议",
+              "Value #C": "接口索引",
+              "Value #D": "路由状态",
+              "Value #E": "路由类型",
+              "inetCidrRouteDest": "目标地址",
+              "inetCidrRouteNextHop": "下一跳地址",
+              "inetCidrRoutePfxLen": "目标地址掩码"
+            }
+          }
+        }
+      ],
+      "type": "table"
+    },
+    {
+      "collapsed": false,
+      "datasource": null,
+      "description": "全接口属性快照表：状态/速率/字节数/错误丢弃/MTU/运行时间，一表巡检",
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 33
+      },
+      "id": 300,
+      "panels": [],
+      "title": "接口明细 Detail",
+      "type": "row"
+    },
+    {
+      "columns": [],
+      "datasource": "Prometheus",
+      "description": "逐口瞬时快照：管理状态 / 运行状态 / 双向字节与报文 / 错误丢弃 / MTU / 接口最近一次状态变化。原版按原始累计值展示（byte 列无单位意义、报文列为累计条数），本版保留原语义并补充：接口运行时间=距最近一次状态变化的秒数（持续增大=稳定，反复归零=端口在闪断，配合告警定位）；「接口当前状态」up 绿其余红；错误/丢弃列非零即需关注。管理性关闭（AdminStatus=down）的口不计故障。列序由 a1_ 前缀标签固定（table-old 列序按标签名字母序，styles 排不了列序）。",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {}
+        },
+        "overrides": []
+      },
+      "fontSize": "100%",
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 34
+      },
+      "id": 15,
+      "links": [],
+      "pageSize": null,
+      "scroll": true,
+      "showHeader": true,
+      "sort": {
+        "col": null,
+        "desc": false
+      },
+      "styles": [
+        {
+          "alias": "Time",
+          "align": "auto",
+          "dateFormat": "YYYY-MM-DD HH:mm:ss",
+          "pattern": "Time",
+          "type": "hidden"
+        },
+        {
+          "alias": "接口",
+          "align": "auto",
+          "colorMode": null,
+          "colors": [
+            "rgba(245, 54, 54, 0.9)",
+            "rgba(237, 129, 40, 0.89)",
+            "rgba(50, 172, 45, 0.97)"
+          ],
+          "dateFormat": "YYYY-MM-DD HH:mm:ss",
+          "decimals": 2,
+          "link": false,
+          "mappingType": 1,
+          "pattern": "a1_iface",
+          "thresholds": [],
+          "type": "string",
+          "unit": "short"
+        },
+        {
+          "alias": "ifIndex",
+          "align": "auto",
+          "colorMode": null,
+          "colors": [
+            "rgba(245, 54, 54, 0.9)",
+            "rgba(237, 129, 40, 0.89)",
+            "rgba(50, 172, 45, 0.97)"
+          ],
+          "dateFormat": "YYYY-MM-DD HH:mm:ss",
+          "decimals": 0,
+          "link": false,
+          "mappingType": 1,
+          "pattern": "a2_index",
+          "thresholds": [],
+          "type": "string",
+          "unit": "short"
+        },
+        {
+          "alias": "接口管理状态",
+          "align": "auto",
+          "colorMode": "cell",
+          "colors": [
+            "rgba(245, 54, 54, 0.9)",
+            "rgba(50, 172, 45, 0.97)",
+            "rgba(245, 54, 54, 0.9)"
+          ],
+          "dateFormat": "YYYY-MM-DD HH:mm:ss",
+          "decimals": 0,
+          "link": false,
+          "mappingType": 1,
+          "pattern": "Value #A",
+          "thresholds": [
+            "1",
+            "2"
+          ],
+          "type": "string",
+          "unit": "short",
+          "valueMaps": [
+            {
+              "op": "=",
+              "value": "1",
+              "text": "up"
+            },
+            {
+              "op": "=",
+              "value": "2",
+              "text": "down"
+            },
+            {
+              "op": "=",
+              "value": "3",
+              "text": "testing"
+            }
+          ]
+        },
+        {
+          "alias": "接口当前状态",
+          "align": "auto",
+          "colorMode": "cell",
+          "colors": [
+            "rgba(245, 54, 54, 0.9)",
+            "rgba(50, 172, 45, 0.97)",
+            "rgba(245, 54, 54, 0.9)"
+          ],
+          "dateFormat": "YYYY-MM-DD HH:mm:ss",
+          "decimals": 0,
+          "link": false,
+          "mappingType": 1,
+          "pattern": "Value #B",
+          "thresholds": [
+            "1",
+            "2"
+          ],
+          "type": "string",
+          "unit": "short",
+          "valueMaps": [
+            {
+              "op": "=",
+              "value": "1",
+              "text": "up"
+            },
+            {
+              "op": "=",
+              "value": "2",
+              "text": "down"
+            },
+            {
+              "op": "=",
+              "value": "3",
+              "text": "testing"
+            },
+            {
+              "op": "=",
+              "value": "4",
+              "text": "unknown"
+            },
+            {
+              "op": "=",
+              "value": "5",
+              "text": "dormant"
+            },
+            {
+              "op": "=",
+              "value": "6",
+              "text": "notPresent"
+            },
+            {
+              "op": "=",
+              "value": "7",
+              "text": "lowerLayerDown"
+            }
+          ]
+        },
+        {
+          "alias": "(in)字节总数",
+          "align": "auto",
+          "colorMode": null,
+          "colors": [
+            "rgba(245, 54, 54, 0.9)",
+            "rgba(237, 129, 40, 0.89)",
+            "rgba(50, 172, 45, 0.97)"
+          ],
+          "dateFormat": "YYYY-MM-DD HH:mm:ss",
+          "decimals": 0,
+          "link": false,
+          "mappingType": 1,
+          "pattern": "Value #C",
+          "thresholds": [],
+          "type": "number",
+          "unit": "bytes"
+        },
+        {
+          "alias": "(out)字节总数",
+          "align": "auto",
+          "colorMode": null,
+          "colors": [
+            "rgba(245, 54, 54, 0.9)",
+            "rgba(237, 129, 40, 0.89)",
+            "rgba(50, 172, 45, 0.97)"
+          ],
+          "dateFormat": "YYYY-MM-DD HH:mm:ss",
+          "decimals": 0,
+          "link": false,
+          "mappingType": 1,
+          "pattern": "Value #D",
+          "thresholds": [],
+          "type": "number",
+          "unit": "bytes"
+        },
+        {
+          "alias": "(in)单播报文",
+          "align": "auto",
+          "colorMode": null,
+          "colors": [
+            "rgba(245, 54, 54, 0.9)",
+            "rgba(237, 129, 40, 0.89)",
+            "rgba(50, 172, 45, 0.97)"
+          ],
+          "dateFormat": "YYYY-MM-DD HH:mm:ss",
+          "decimals": 0,
+          "link": false,
+          "mappingType": 1,
+          "pattern": "Value #E",
+          "thresholds": [],
+          "type": "number",
+          "unit": "short"
+        },
+        {
+          "alias": "(out)单播报文",
+          "align": "auto",
+          "colorMode": null,
+          "colors": [
+            "rgba(245, 54, 54, 0.9)",
+            "rgba(237, 129, 40, 0.89)",
+            "rgba(50, 172, 45, 0.97)"
+          ],
+          "dateFormat": "YYYY-MM-DD HH:mm:ss",
+          "decimals": 0,
+          "link": false,
+          "mappingType": 1,
+          "pattern": "Value #F",
+          "thresholds": [],
+          "type": "number",
+          "unit": "short"
+        },
+        {
+          "alias": "(in)丢弃的报文",
+          "align": "auto",
+          "colorMode": null,
+          "colors": [
+            "rgba(245, 54, 54, 0.9)",
+            "rgba(237, 129, 40, 0.89)",
+            "rgba(50, 172, 45, 0.97)"
+          ],
+          "dateFormat": "YYYY-MM-DD HH:mm:ss",
+          "decimals": 0,
+          "link": false,
+          "mappingType": 1,
+          "pattern": "Value #G",
+          "thresholds": [],
+          "type": "number",
+          "unit": "short"
+        },
+        {
+          "alias": "(out)丢弃的报文",
+          "align": "auto",
+          "colorMode": null,
+          "colors": [
+            "rgba(245, 54, 54, 0.9)",
+            "rgba(237, 129, 40, 0.89)",
+            "rgba(50, 172, 45, 0.97)"
+          ],
+          "dateFormat": "YYYY-MM-DD HH:mm:ss",
+          "decimals": 0,
+          "link": false,
+          "mappingType": 1,
+          "pattern": "Value #H",
+          "thresholds": [],
+          "type": "number",
+          "unit": "short"
+        },
+        {
+          "alias": "(in)错误的报文",
+          "align": "auto",
+          "colorMode": null,
+          "colors": [
+            "rgba(245, 54, 54, 0.9)",
+            "rgba(237, 129, 40, 0.89)",
+            "rgba(50, 172, 45, 0.97)"
+          ],
+          "dateFormat": "YYYY-MM-DD HH:mm:ss",
+          "decimals": 0,
+          "link": false,
+          "mappingType": 1,
+          "pattern": "Value #I",
+          "thresholds": [],
+          "type": "number",
+          "unit": "short"
+        },
+        {
+          "alias": "(out)错误的报文",
+          "align": "auto",
+          "colorMode": null,
+          "colors": [
+            "rgba(245, 54, 54, 0.9)",
+            "rgba(237, 129, 40, 0.89)",
+            "rgba(50, 172, 45, 0.97)"
+          ],
+          "dateFormat": "YYYY-MM-DD HH:mm:ss",
+          "decimals": 0,
+          "link": false,
+          "mappingType": 1,
+          "pattern": "Value #J",
+          "thresholds": [],
+          "type": "number",
+          "unit": "short"
+        },
+        {
+          "alias": "MTU",
+          "align": "auto",
+          "colorMode": null,
+          "colors": [
+            "rgba(245, 54, 54, 0.9)",
+            "rgba(237, 129, 40, 0.89)",
+            "rgba(50, 172, 45, 0.97)"
+          ],
+          "dateFormat": "YYYY-MM-DD HH:mm:ss",
+          "decimals": 0,
+          "link": false,
+          "mappingType": 1,
+          "pattern": "Value #K",
+          "thresholds": [],
+          "type": "number",
+          "unit": "short"
+        },
+        {
+          "alias": "接口运行时间",
+          "align": "auto",
+          "colorMode": null,
+          "colors": [
+            "rgba(245, 54, 54, 0.9)",
+            "rgba(237, 129, 40, 0.89)",
+            "rgba(50, 172, 45, 0.97)"
+          ],
+          "dateFormat": "YYYY-MM-DD HH:mm:ss",
+          "decimals": 0,
+          "link": false,
+          "mappingType": 1,
+          "pattern": "Value #L",
+          "thresholds": [],
+          "type": "number",
+          "unit": "s"
+        },
+        {
+          "alias": "",
+          "align": "auto",
+          "colorMode": null,
+          "colors": [
+            "rgba(245, 54, 54, 0.9)",
+            "rgba(237, 129, 40, 0.89)",
+            "rgba(50, 172, 45, 0.97)"
+          ],
+          "decimals": 2,
+          "pattern": "/.*/",
+          "preserveFormat": true,
+          "sanitize": false,
+          "thresholds": [],
+          "type": "hidden",
+          "unit": "short"
+        }
+      ],
+      "targets": [
+        {
+          "datasource": "Prometheus",
+          "expr": "max by (a1_iface, a2_index) (label_replace(label_replace(sum by (instance, job, ifIndex, ifDescr) (ifAdminStatus{job=~\"$job\", instance=~\"$instance\"} / on(instance, job, ifIndex) group_right() ifDescr{job=~\"$job\", instance=~\"$instance\"}), \"a1_iface\", \"$1\", \"ifDescr\", \"(.*)\"), \"a2_index\", \"$1\", \"ifIndex\", \"(.*)\"))",
+          "format": "table",
+          "instant": true,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "",
+          "refId": "A"
+        },
+        {
+          "datasource": "Prometheus",
+          "expr": "max by (a1_iface, a2_index) (label_replace(label_replace(sum by (instance, job, ifIndex, ifDescr) (ifOperStatus{job=~\"$job\", instance=~\"$instance\"} / on(instance, job, ifIndex) group_right() ifDescr{job=~\"$job\", instance=~\"$instance\"}), \"a1_iface\", \"$1\", \"ifDescr\", \"(.*)\"), \"a2_index\", \"$1\", \"ifIndex\", \"(.*)\"))",
+          "format": "table",
+          "instant": true,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "",
+          "refId": "B"
+        },
+        {
+          "datasource": "Prometheus",
+          "expr": "max by (a1_iface, a2_index) (label_replace(label_replace(sum by (instance, job, ifIndex, ifDescr) ((ifHCInOctets{job=~\"$job\", instance=~\"$instance\"} or ifInOctets{job=~\"$job\", instance=~\"$instance\"}) / on(instance, job, ifIndex) group_right() ifDescr{job=~\"$job\", instance=~\"$instance\"}), \"a1_iface\", \"$1\", \"ifDescr\", \"(.*)\"), \"a2_index\", \"$1\", \"ifIndex\", \"(.*)\"))",
+          "format": "table",
+          "instant": true,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "",
+          "refId": "C"
+        },
+        {
+          "datasource": "Prometheus",
+          "expr": "max by (a1_iface, a2_index) (label_replace(label_replace(sum by (instance, job, ifIndex, ifDescr) ((ifHCOutOctets{job=~\"$job\", instance=~\"$instance\"} or ifOutOctets{job=~\"$job\", instance=~\"$instance\"}) / on(instance, job, ifIndex) group_right() ifDescr{job=~\"$job\", instance=~\"$instance\"}), \"a1_iface\", \"$1\", \"ifDescr\", \"(.*)\"), \"a2_index\", \"$1\", \"ifIndex\", \"(.*)\"))",
+          "format": "table",
+          "instant": true,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "",
+          "refId": "D"
+        },
+        {
+          "datasource": "Prometheus",
+          "expr": "max by (a1_iface, a2_index) (label_replace(label_replace(sum by (instance, job, ifIndex, ifDescr) (ifInUcastPkts{job=~\"$job\", instance=~\"$instance\"} / on(instance, job, ifIndex) group_right() ifDescr{job=~\"$job\", instance=~\"$instance\"}), \"a1_iface\", \"$1\", \"ifDescr\", \"(.*)\"), \"a2_index\", \"$1\", \"ifIndex\", \"(.*)\"))",
+          "format": "table",
+          "instant": true,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "",
+          "refId": "E"
+        },
+        {
+          "datasource": "Prometheus",
+          "expr": "max by (a1_iface, a2_index) (label_replace(label_replace(sum by (instance, job, ifIndex, ifDescr) (ifOutUcastPkts{job=~\"$job\", instance=~\"$instance\"} / on(instance, job, ifIndex) group_right() ifDescr{job=~\"$job\", instance=~\"$instance\"}), \"a1_iface\", \"$1\", \"ifDescr\", \"(.*)\"), \"a2_index\", \"$1\", \"ifIndex\", \"(.*)\"))",
+          "format": "table",
+          "instant": true,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "",
+          "refId": "F"
+        },
+        {
+          "datasource": "Prometheus",
+          "expr": "max by (a1_iface, a2_index) (label_replace(label_replace(sum by (instance, job, ifIndex, ifDescr) (ifInDiscards{job=~\"$job\", instance=~\"$instance\"} / on(instance, job, ifIndex) group_right() ifDescr{job=~\"$job\", instance=~\"$instance\"}), \"a1_iface\", \"$1\", \"ifDescr\", \"(.*)\"), \"a2_index\", \"$1\", \"ifIndex\", \"(.*)\"))",
+          "format": "table",
+          "instant": true,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "",
+          "refId": "G"
+        },
+        {
+          "datasource": "Prometheus",
+          "expr": "max by (a1_iface, a2_index) (label_replace(label_replace(sum by (instance, job, ifIndex, ifDescr) (ifOutDiscards{job=~\"$job\", instance=~\"$instance\"} / on(instance, job, ifIndex) group_right() ifDescr{job=~\"$job\", instance=~\"$instance\"}), \"a1_iface\", \"$1\", \"ifDescr\", \"(.*)\"), \"a2_index\", \"$1\", \"ifIndex\", \"(.*)\"))",
+          "format": "table",
+          "instant": true,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "",
+          "refId": "H"
+        },
+        {
+          "datasource": "Prometheus",
+          "expr": "max by (a1_iface, a2_index) (label_replace(label_replace(sum by (instance, job, ifIndex, ifDescr) (ifInErrors{job=~\"$job\", instance=~\"$instance\"} / on(instance, job, ifIndex) group_right() ifDescr{job=~\"$job\", instance=~\"$instance\"}), \"a1_iface\", \"$1\", \"ifDescr\", \"(.*)\"), \"a2_index\", \"$1\", \"ifIndex\", \"(.*)\"))",
+          "format": "table",
+          "instant": true,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "",
+          "refId": "I"
+        },
+        {
+          "datasource": "Prometheus",
+          "expr": "max by (a1_iface, a2_index) (label_replace(label_replace(sum by (instance, job, ifIndex, ifDescr) (ifOutErrors{job=~\"$job\", instance=~\"$instance\"} / on(instance, job, ifIndex) group_right() ifDescr{job=~\"$job\", instance=~\"$instance\"}), \"a1_iface\", \"$1\", \"ifDescr\", \"(.*)\"), \"a2_index\", \"$1\", \"ifIndex\", \"(.*)\"))",
+          "format": "table",
+          "instant": true,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "",
+          "refId": "J"
+        },
+        {
+          "datasource": "Prometheus",
+          "expr": "max by (a1_iface, a2_index) (label_replace(label_replace(sum by (instance, job, ifIndex, ifDescr) (ifMtu{job=~\"$job\", instance=~\"$instance\"} / on(instance, job, ifIndex) group_right() ifDescr{job=~\"$job\", instance=~\"$instance\"}), \"a1_iface\", \"$1\", \"ifDescr\", \"(.*)\"), \"a2_index\", \"$1\", \"ifIndex\", \"(.*)\"))",
+          "format": "table",
+          "instant": true,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "",
+          "refId": "K"
+        },
+        {
+          "datasource": "Prometheus",
+          "expr": "max by (a1_iface, a2_index) (label_replace(label_replace(sum by (instance, job, ifIndex, ifDescr) ((time() * 100 - sysUpTime{job=~\"$job\", instance=~\"$instance\"} + ifLastChange{job=~\"$job\", instance=~\"$instance\"}) / on(instance, job, ifIndex) group_right() ifDescr{job=~\"$job\", instance=~\"$instance\"} * 0.01), \"a1_iface\", \"$1\", \"ifDescr\", \"(.*)\"), \"a2_index\", \"$1\", \"ifIndex\", \"(.*)\"))",
+          "format": "table",
+          "instant": true,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "",
+          "refId": "L"
+        }
+      ],
+      "title": "接口明细",
+      "transform": "table",
+      "type": "table-old",
+      "maxDataPoints": 500,
+      "interval": "2m"
+    },
+    {
+      "collapsed": false,
+      "datasource": null,
+      "description": "端口转发状态变化次数趋势（对应左表「向转发状态转变次数」列）",
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 44
+      },
+      "id": 400,
+      "panels": [],
+      "title": "生成树震荡趋势 STP Trend",
+      "type": "row"
+    },
+    {
+      "aliasColors": {},
+      "bars": false,
+      "dashLength": 10,
+      "dashes": false,
+      "datasource": "Prometheus",
+      "description": "端口由学习状态向转发状态转变的累计次数（dot1dStpPortForwardTransitions）。正常网络里该值只在拓扑变化时跳变；持续上涨=端口反复 learning/forwarding 震荡，常见于环路、链路闪断或对端设备异常，每台端口一条线，突增端口即震荡源。横轴端口号是生成树端口索引（dot1dStpPort），与物理 ifIndex 的对应关系见明细表的「生成树接口索引」列。",
+      "fill": 1,
+      "fillGradient": 0,
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 45
+      },
+      "hiddenSeries": false,
+      "id": 14,
+      "interval": "$interval",
+      "legend": {
+        "alignAsTable": true,
+        "avg": false,
+        "current": true,
+        "hideEmpty": true,
+        "hideZero": true,
+        "max": true,
+        "min": false,
+        "rightSide": true,
+        "show": true,
+        "sort": "max",
+        "sortDesc": true,
+        "total": false,
+        "values": true
+      },
+      "lines": true,
+      "linewidth": 1,
+      "links": [],
+      "nullPointMode": "null",
+      "percentage": false,
+      "pluginVersion": "7.1.4",
+      "pointradius": 2,
+      "points": false,
+      "renderer": "flot",
+      "seriesOverrides": [],
+      "spaceLength": 10,
+      "stack": false,
+      "steppedLine": true,
+      "targets": [
+        {
+          "expr": "sum by (instance, job, dot1dStpPort) (dot1dStpPortForwardTransitions{job=~\"$job\", instance=~\"$instance\"})",
+          "format": "time_series",
+          "hide": false,
+          "instant": false,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "STP 端口 {{dot1dStpPort}}（ifIndex 见明细表）",
+          "refId": "A"
+        }
+      ],
+      "thresholds": [],
+      "timeFrom": null,
+      "timeRegions": [],
+      "timeShift": null,
+      "title": "端口转发状态变化次数",
+      "tooltip": {
+        "shared": false,
+        "sort": 0,
+        "value_type": "individual"
+      },
+      "transformations": [],
+      "type": "graph",
+      "xaxis": {
+        "buckets": null,
+        "mode": "time",
+        "name": null,
+        "show": true,
+        "values": []
+      },
+      "yaxes": [
+        {
+          "decimals": 0,
+          "format": "short",
+          "label": "次数（累计）",
+          "logBase": 1,
+          "max": null,
+          "min": 0,
+          "show": true
+        },
+        {
+          "format": "short",
+          "label": null,
+          "logBase": 1,
+          "max": null,
+          "min": null,
+          "show": false
+        }
+      ],
+      "yaxis": {
+        "align": false,
+        "alignLevel": null
+      }
+    },
+    {
+      "columns": [],
+      "datasource": "Prometheus",
+      "description": "生成树逐端口快照（固定列表格，与「接口明细」同款）：生成树接口索引 = STP 桥端口编号（dot1dStpPort）；物理接口索引(ifIndex) 列由 dot1dBasePortIfIndex 映射而来，与「接口明细」表的索引列一致，可据此对照接口名。端口状态着色：forwarding 绿 / listening·learning·blocking 黄 / disabled·broken 红。两类开销口径不同：「端口路径开销」是本端口开销（1G 口典型 20000、10G 口 2000），「指定端口到根网桥的路径开销」是对端通告的到根网桥累计开销（数值通常大得多），两者不等属正常。向转发状态转变次数骤增 = 该端口 learning/forwarding 震荡（环路、链路闪断）。根网桥地址全网应一致，不一致说明存在多根或桥 ID 漂移。",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {}
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 24
+      },
+      "id": 13,
+      "links": [],
+      "pluginVersion": "7.1.4",
+      "targets": [
+        {
+          "datasource": "Prometheus",
+          "expr": "avg by (instance, job, dot1dStpPort) (dot1dStpPortForwardTransitions{job=~\"$job\", instance=~\"$instance\"})",
+          "format": "table",
+          "instant": true,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "",
+          "refId": "A"
+        },
+        {
+          "datasource": "Prometheus",
+          "expr": "avg by (instance, job, dot1dStpPort) (dot1dStpPortState{job=~\"$job\", instance=~\"$instance\"})",
+          "format": "table",
+          "instant": true,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "",
+          "refId": "B"
+        },
+        {
+          "datasource": "Prometheus",
+          "expr": "avg by (instance, job, dot1dStpPort) (dot1dStpPortDesignatedBridge{job=~\"$job\", instance=~\"$instance\"})",
+          "format": "table",
+          "instant": true,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "",
+          "refId": "C"
+        },
+        {
+          "datasource": "Prometheus",
+          "expr": "avg by (instance, job, dot1dStpPort) (dot1dStpPortDesignatedCost{job=~\"$job\", instance=~\"$instance\"})",
+          "format": "table",
+          "instant": true,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "",
+          "refId": "D"
+        },
+        {
+          "datasource": "Prometheus",
+          "expr": "avg by (instance, job, dot1dStpPort) (dot1dStpPortDesignatedPort{job=~\"$job\", instance=~\"$instance\"})",
+          "format": "table",
+          "instant": true,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "",
+          "refId": "E"
+        },
+        {
+          "datasource": "Prometheus",
+          "expr": "avg by (instance, job, dot1dStpPort) (dot1dStpPortDesignatedRoot{job=~\"$job\", instance=~\"$instance\"})",
+          "format": "table",
+          "instant": true,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "",
+          "refId": "F"
+        },
+        {
+          "datasource": "Prometheus",
+          "expr": "avg by (instance, job, dot1dStpPort) (dot1dStpPortEnable{job=~\"$job\", instance=~\"$instance\"})",
+          "format": "table",
+          "instant": true,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "",
+          "refId": "G"
+        },
+        {
+          "datasource": "Prometheus",
+          "expr": "avg by (instance, job, dot1dStpPort) (dot1dStpPortPathCost{job=~\"$job\", instance=~\"$instance\"})",
+          "format": "table",
+          "instant": true,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "",
+          "refId": "H"
+        },
+        {
+          "datasource": "Prometheus",
+          "expr": "avg by (instance, job, dot1dStpPort) (dot1dStpPortPriority{job=~\"$job\", instance=~\"$instance\"})",
+          "format": "table",
+          "instant": true,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "",
+          "refId": "I"
+        },
+        {
+          "datasource": "Prometheus",
+          "expr": "label_replace(dot1dBasePortIfIndex{job=~\"$job\", instance=~\"$instance\"}, \"dot1dStpPort\", \"$1\", \"dot1dBasePort\", \"(.*)\")",
+          "format": "table",
+          "instant": true,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "",
+          "refId": "J"
+        }
+      ],
+      "timeFrom": null,
+      "timeShift": null,
+      "title": "生成树端口状态明细",
+      "transformations": [
+        {
+          "id": "seriesToColumns",
+          "options": {
+            "byField": "dot1dStpPort"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Value #C": true,
+              "Value #E": true,
+              "Value #F": true,
+              "__name__": true,
+              "app": true,
+              "env": true,
+              "instance": true,
+              "job": true,
+              "project": true,
+              "team": true,
+              "dot1dBasePort": true
+            },
+            "indexByName": {
+              "dot1dStpPort": 0,
+              "Value #J": 1,
+              "Value #B": 2,
+              "Value #G": 3,
+              "Value #I": 4,
+              "Value #H": 5,
+              "Value #D": 6,
+              "Value #A": 7,
+              "dot1dStpPortDesignatedBridge": 8,
+              "dot1dStpPortDesignatedRoot": 9,
+              "dot1dStpPortDesignatedPort": 10
+            },
+            "renameByName": {
+              "Value #A": "向转发状态转变次数",
+              "Value #B": "生成树端口状态",
+              "Value #D": "指定端口到根网桥的路径开销",
+              "Value #G": "生成树是否开启",
+              "Value #H": "端口路径开销",
+              "Value #I": "端口优先级",
+              "Value #J": "物理接口索引(ifIndex)",
+              "dot1dStpPort": "生成树接口索引",
+              "dot1dStpPortDesignatedBridge": "端口指定网桥",
+              "dot1dStpPortDesignatedPort": "指定端口",
+              "dot1dStpPortDesignatedRoot": "根网桥"
+            }
+          }
+        }
+      ],
+      "type": "table-old",
+      "transform": "table",
+      "pageSize": null,
+      "scroll": true,
+      "showHeader": true,
+      "sort": {
+        "col": null,
+        "desc": false
+      },
+      "styles": [
+        {
+          "alias": "Time",
+          "align": "auto",
+          "colorMode": null,
+          "colors": [
+            "rgba(245, 54, 54, 0.9)",
+            "rgba(237, 129, 40, 0.89)",
+            "rgba(50, 172, 45, 0.97)"
+          ],
+          "dateFormat": "YYYY-MM-DD HH:mm:ss",
+          "decimals": 2,
+          "link": false,
+          "mappingType": 1,
+          "pattern": "Time",
+          "thresholds": [],
+          "type": "hidden",
+          "unit": "short"
+        },
+        {
+          "alias": "生成树接口索引",
+          "align": "auto",
+          "colorMode": null,
+          "colors": [
+            "rgba(245, 54, 54, 0.9)",
+            "rgba(237, 129, 40, 0.89)",
+            "rgba(50, 172, 45, 0.97)"
+          ],
+          "dateFormat": "YYYY-MM-DD HH:mm:ss",
+          "decimals": 0,
+          "link": false,
+          "mappingType": 1,
+          "pattern": "dot1dStpPort",
+          "thresholds": [],
+          "type": "string",
+          "unit": "short"
+        },
+        {
+          "alias": "物理接口索引(ifIndex)",
+          "align": "auto",
+          "colorMode": null,
+          "colors": [
+            "rgba(245, 54, 54, 0.9)",
+            "rgba(237, 129, 40, 0.89)",
+            "rgba(50, 172, 45, 0.97)"
+          ],
+          "dateFormat": "YYYY-MM-DD HH:mm:ss",
+          "decimals": 0,
+          "link": false,
+          "mappingType": 1,
+          "pattern": "Value #J",
+          "thresholds": [],
+          "type": "string",
+          "unit": "short"
+        },
+        {
+          "alias": "生成树端口状态",
+          "align": "auto",
+          "colorMode": "cell",
+          "colors": [
+            "rgba(245, 54, 54, 0.9)",
+            "rgba(237, 129, 40, 0.89)",
+            "rgba(50, 172, 45, 0.97)"
+          ],
+          "dateFormat": "YYYY-MM-DD HH:mm:ss",
+          "decimals": 0,
+          "link": false,
+          "mappingType": 1,
+          "pattern": "Value #B",
+          "thresholds": [
+            "3",
+            "5"
+          ],
+          "type": "string",
+          "unit": "short",
+          "valueMaps": [
+            {
+              "op": "=",
+              "value": "1",
+              "text": "disabled"
+            },
+            {
+              "op": "=",
+              "value": "2",
+              "text": "blocking"
+            },
+            {
+              "op": "=",
+              "value": "3",
+              "text": "listening"
+            },
+            {
+              "op": "=",
+              "value": "4",
+              "text": "learning"
+            },
+            {
+              "op": "=",
+              "value": "5",
+              "text": "forwarding"
+            },
+            {
+              "op": "=",
+              "value": "6",
+              "text": "broken"
+            }
+          ]
+        },
+        {
+          "alias": "生成树是否开启",
+          "align": "auto",
+          "colorMode": null,
+          "colors": [
+            "rgba(245, 54, 54, 0.9)",
+            "rgba(237, 129, 40, 0.89)",
+            "rgba(50, 172, 45, 0.97)"
+          ],
+          "dateFormat": "YYYY-MM-DD HH:mm:ss",
+          "decimals": 0,
+          "link": false,
+          "mappingType": 1,
+          "pattern": "Value #G",
+          "thresholds": [],
+          "type": "string",
+          "unit": "short",
+          "valueMaps": [
+            {
+              "op": "=",
+              "value": "1",
+              "text": "enabled"
+            },
+            {
+              "op": "=",
+              "value": "2",
+              "text": "disabled"
+            }
+          ]
+        },
+        {
+          "alias": "端口优先级",
+          "align": "auto",
+          "colorMode": null,
+          "colors": [
+            "rgba(245, 54, 54, 0.9)",
+            "rgba(237, 129, 40, 0.89)",
+            "rgba(50, 172, 45, 0.97)"
+          ],
+          "dateFormat": "YYYY-MM-DD HH:mm:ss",
+          "decimals": 0,
+          "link": false,
+          "mappingType": 1,
+          "pattern": "Value #I",
+          "thresholds": [],
+          "type": "string",
+          "unit": "short"
+        },
+        {
+          "alias": "端口路径开销",
+          "align": "auto",
+          "colorMode": null,
+          "colors": [
+            "rgba(245, 54, 54, 0.9)",
+            "rgba(237, 129, 40, 0.89)",
+            "rgba(50, 172, 45, 0.97)"
+          ],
+          "dateFormat": "YYYY-MM-DD HH:mm:ss",
+          "decimals": 0,
+          "link": false,
+          "mappingType": 1,
+          "pattern": "Value #H",
+          "thresholds": [],
+          "type": "string",
+          "unit": "short"
+        },
+        {
+          "alias": "指定端口到根网桥的路径开销",
+          "align": "auto",
+          "colorMode": null,
+          "colors": [
+            "rgba(245, 54, 54, 0.9)",
+            "rgba(237, 129, 40, 0.89)",
+            "rgba(50, 172, 45, 0.97)"
+          ],
+          "dateFormat": "YYYY-MM-DD HH:mm:ss",
+          "decimals": 0,
+          "link": false,
+          "mappingType": 1,
+          "pattern": "Value #D",
+          "thresholds": [],
+          "type": "string",
+          "unit": "short"
+        },
+        {
+          "alias": "向转发状态转变次数",
+          "align": "auto",
+          "colorMode": null,
+          "colors": [
+            "rgba(245, 54, 54, 0.9)",
+            "rgba(237, 129, 40, 0.89)",
+            "rgba(50, 172, 45, 0.97)"
+          ],
+          "dateFormat": "YYYY-MM-DD HH:mm:ss",
+          "decimals": 0,
+          "link": false,
+          "mappingType": 1,
+          "pattern": "Value #A",
+          "thresholds": [],
+          "type": "string",
+          "unit": "short"
+        },
+        {
+          "alias": "端口指定网桥",
+          "align": "auto",
+          "colorMode": null,
+          "colors": [
+            "rgba(245, 54, 54, 0.9)",
+            "rgba(237, 129, 40, 0.89)",
+            "rgba(50, 172, 45, 0.97)"
+          ],
+          "dateFormat": "YYYY-MM-DD HH:mm:ss",
+          "decimals": 2,
+          "link": false,
+          "mappingType": 1,
+          "pattern": "Value #C",
+          "thresholds": [],
+          "type": "string",
+          "unit": "hex0x"
+        },
+        {
+          "alias": "根网桥",
+          "align": "auto",
+          "colorMode": null,
+          "colors": [
+            "rgba(245, 54, 54, 0.9)",
+            "rgba(237, 129, 40, 0.89)",
+            "rgba(50, 172, 45, 0.97)"
+          ],
+          "dateFormat": "YYYY-MM-DD HH:mm:ss",
+          "decimals": 2,
+          "link": false,
+          "mappingType": 1,
+          "pattern": "Value #F",
+          "thresholds": [],
+          "type": "string",
+          "unit": "hex0x"
+        },
+        {
+          "alias": "指定端口",
+          "align": "auto",
+          "colorMode": null,
+          "colors": [
+            "rgba(245, 54, 54, 0.9)",
+            "rgba(237, 129, 40, 0.89)",
+            "rgba(50, 172, 45, 0.97)"
+          ],
+          "dateFormat": "YYYY-MM-DD HH:mm:ss",
+          "decimals": 0,
+          "link": false,
+          "mappingType": 1,
+          "pattern": "Value #E",
+          "thresholds": [],
+          "type": "string",
+          "unit": "short"
+        },
+        {
+          "alias": "",
+          "align": "auto",
+          "colorMode": null,
+          "colors": [
+            "rgba(245, 54, 54, 0.9)",
+            "rgba(237, 129, 40, 0.89)",
+            "rgba(50, 172, 45, 0.97)"
+          ],
+          "dateFormat": "YYYY-MM-DD HH:mm:ss",
+          "decimals": 2,
+          "link": false,
+          "mappingType": 1,
+          "pattern": "/.*/",
+          "thresholds": [],
+          "type": "hidden",
+          "unit": "short"
+        }
+      ]
+    }
+  ],
+  "refresh": "2m",
+  "schemaVersion": 26,
+  "style": "dark",
+  "tags": [
+    "SNMP",
+    "华为",
+    "交换机"
+  ],
+  "templating": {
+    "list": [
+      {
+        "allValue": "consul-snmp_exporter",
+        "current": {
+          "selected": true,
+          "text": "consul-snmp_exporter",
+          "value": "consul-snmp_exporter"
+        },
+        "datasource": "Prometheus",
+        "definition": "label_values(up{job=~\"consul-snmp_exporter\"}, job)",
+        "hide": 2,
+        "includeAll": false,
+        "label": "job",
+        "multi": false,
+        "name": "job",
+        "options": [],
+        "query": "label_values(up{job=~\"consul-snmp_exporter\"}, job)",
+        "refresh": 2,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 1,
+        "tagValuesQuery": "",
+        "tags": [],
+        "tagsQuery": "",
+        "type": "query",
+        "useTags": false
+      },
+      {
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        },
+        "datasource": "Prometheus",
+        "definition": "label_values(up{job=~\"$job\", app=~\"huawei-.*\"}, instance)",
+        "hide": 0,
+        "includeAll": true,
+        "label": "交换机",
+        "multi": false,
+        "name": "instance",
+        "options": [],
+        "query": "label_values(up{job=~\"$job\", app=~\"huawei-.*\"}, instance)",
+        "refresh": 2,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 3,
+        "tagValuesQuery": "",
+        "tags": [],
+        "tagsQuery": "",
+        "type": "query",
+        "useTags": false
+      },
+      {
+        "auto": false,
+        "auto_count": 30,
+        "auto_min": "30s",
+        "current": {
+          "selected": true,
+          "text": "2m",
+          "value": "2m"
+        },
+        "hide": 0,
+        "includeAll": false,
+        "label": "interval",
+        "multi": false,
+        "name": "interval",
+        "options": [
+          {
+            "selected": true,
+            "text": "2m",
+            "value": "2m"
+          },
+          {
+            "selected": false,
+            "text": "10m",
+            "value": "10m"
+          },
+          {
+            "selected": false,
+            "text": "30m",
+            "value": "30m"
+          },
+          {
+            "selected": false,
+            "text": "1h",
+            "value": "1h"
+          },
+          {
+            "selected": false,
+            "text": "6h",
+            "value": "6h"
+          },
+          {
+            "selected": false,
+            "text": "12h",
+            "value": "12h"
+          },
+          {
+            "selected": false,
+            "text": "1d",
+            "value": "1d"
+          },
+          {
+            "selected": false,
+            "text": "7d",
+            "value": "7d"
+          },
+          {
+            "selected": false,
+            "text": "14d",
+            "value": "14d"
+          },
+          {
+            "selected": false,
+            "text": "30d",
+            "value": "30d"
+          }
+        ],
+        "query": "2m,10m,30m,1h,6h,12h,1d,7d,14d,30d",
+        "queryValue": "",
+        "refresh": 2,
+        "skipUrlSync": false,
+        "type": "interval"
+      }
+    ]
+  },
+  "time": {
+    "from": "now-3h",
+    "to": "now"
+  },
+  "timepicker": {
+    "refresh_intervals": [
+      "2m",
+      "5m",
+      "15m",
+      "30m",
+      "1h",
+      "2h",
+      "1d"
+    ],
+    "time_options": [
+      "5m",
+      "15m",
+      "1h",
+      "6h",
+      "12h",
+      "24h",
+      "2d",
+      "7d",
+      "30d"
+    ]
+  },
+  "timezone": "browser",
+  "title": "huawei-switch (Optimized)",
+  "uid": "huawei-switch-opt-12489",
+  "version": 1
+}

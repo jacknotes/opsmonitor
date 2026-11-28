@@ -1,0 +1,782 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": "-- Grafana --",
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "description": "华为交换机 IP↔MAC 对应表，取数与「huawei-switch-optimized.json」的「ARP 表（IP↔MAC）」面板完全同源（job=consul-snmp_exporter，module=huawei-switch，ARP 表 ipNetToMediaTable），适配 Grafana 7.1.4（schemaVersion 26）。口径与用法：1) 本表是设备的**三层 ARP 缓存**（接口 IP↔MAC 映射），不是二层转发/MAC 地址表——只包含与本机三层接口同网段且近期有过三层交互的地址，条目数远小于交换机真实 MAC 表，查不到不代表该终端没接入；2) 列含义：IP=对端三层地址（ipNetToMediaNetAddress）、MAC=对端物理地址（ipNetToMediaPhysAddress，原为标签列，原样展示）、类型=（other/invalid/dynamic 动态学习/static 静态绑定；留空=该条目只上报了 MAC、未上报类型属性）、交换机=采集目标 instance（SNMP 管理地址）、接口索引=学习到该条目的接口 ifIndex，可与「接口明细」表的索引列对照换算成接口名；3) 排查线索：同一 MAC 出现在多个 IP 上=IP 冲突/仿冒或代理 ARP；同一 IP 长期为 invalid=设备已标记失效但未老化；static 为手工绑定、设备侧不会老化，变更需人工核对；4) 过滤：顶部「IP 过滤」是正则文本框，默认 .* 显示全部，填 192.168.1. 只看该网段（注意按正则解释，点号也匹配任意字符）；「交换机」默认 All（allValue=.*，与查询同口径），多台设备时条目以 IP 为合并键展示——若同一 IP 在多台交换机上都被学习到，只保留其中一条并可能来自任一设备，需要确认条目来源时请单选交换机；5) job 变量为隐藏固定值 consul-snmp_exporter（refresh:2 自动发现，避免链式变量空插值导致整页无数据）；全表为瞬时查询（instant），刷新周期 2m 与 SNMP 60s 抓取对齐。6) 布局：上半部左右两栏各占 12 栅格、等高 24——左栏「IP ↔ MAC 对应表」全量明细，右栏自上而下三行（ARP 条目统计条形图 / 重复 MAC 检测 / 接口索引→接口名对照）；下半部全宽一行「IP → 接入交换机端口」（y=24 起，h=10）。7) 「IP → 接入交换机端口」的数据来自两段拼接：ARP 表给 IP↔MAC（三层），mac_monitor.sh 推送到 Pushgateway 的 network_mac_entry 给 MAC↔device/ifdescr（二层 FDB），两者用 on(mac) group_left(ip) 标签 join。之所以不能直接用 snmp_exporter 的 dot1qTpFdbPort 算，是因为该指标的桥端口号在「值」里、而 dot1dBasePortIfIndex 的桥端口在「标签」里，PromQL 无法把值转成标签，故 bridgePort→ifIndex→ifDescr 的换算必须在采集脚本完成。同一 MAC 常在多台交换机被级联学到而出现多行，端口为上联口的行不是真实接入点，应取非上联口那行。该面板依赖 mac_monitor.sh 已覆盖目标交换机并成功推送；整表为空时先查脚本与 Pushgateway。左栏为「IP ↔ MAC 对应表」全量明细（满高）；右栏自上而下三行——第 1 行「ARP 条目统计（按类型）」横向条形图（长度=条目数，dynamic/static/invalid/other 四根条直接比量级），第 2 行「重复 MAC 检测（IP 冲突）」（同一 MAC 绑定多个不同 IP 的冲突列表，正常应为空），第 3 行「接口索引 → 接口名对照」（把主表的接口索引换算成交换机端口名）。各表的长文本列（IP/MAC/接口名）均不设固定宽度，由 Grafana 按剩余空间自动撑满，避免右侧留白；仅短列固定窄宽以稳定版式。",
+  "editable": true,
+  "graphTooltip": 1,
+  "links": [],
+  "panels": [
+    {
+      "columns": [],
+      "datasource": "Prometheus",
+      "description": "IP↔MAC 对应表（ARP 缓存瞬时快照）：对端 IP、对端 MAC、条目类型、来源交换机、学习到该条目的接口索引。默认按 IP 升序，点列头可改为按 MAC 排序实现「已知 MAC 反查 IP」、按交换机排序看单台设备全量条目。同一 MAC 出现在多行=IP 冲突/仿冒线索；static=手工静态绑定不会老化，dynamic=动态学习会随 ARP 老化增删；invalid=已标记失效但尚未老化，正常很快消失，长期残留需关注；类型为空/0 表示该条目只上报了 MAC、无类型属性。接口索引可与「接口明细」表对照换算成接口名。",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": null
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "类型"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 100
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "from": "",
+                    "id": 0,
+                    "text": "other",
+                    "to": "",
+                    "type": 1,
+                    "value": "1"
+                  },
+                  {
+                    "from": "",
+                    "id": 1,
+                    "text": "invalid",
+                    "to": "",
+                    "type": 1,
+                    "value": "2"
+                  },
+                  {
+                    "from": "",
+                    "id": 2,
+                    "text": "dynamic",
+                    "to": "",
+                    "type": 1,
+                    "value": "3"
+                  },
+                  {
+                    "from": "",
+                    "id": 3,
+                    "text": "static",
+                    "to": "",
+                    "type": 1,
+                    "value": "4"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "交换机"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 160
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "接口索引"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 110
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 24,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1,
+      "interval": null,
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "displayName": "IP",
+            "desc": false
+          }
+        ]
+      },
+      "pluginVersion": "7.1.4",
+      "targets": [
+        {
+          "datasource": "Prometheus",
+          "expr": "(ipNetToMediaPhysAddress{job=~\"$job\", instance=~\"$instance\", ipNetToMediaNetAddress=~\"$ip_filter\"} * on(instance, job, ipNetToMediaIfIndex, ipNetToMediaNetAddress) group_left ipNetToMediaType{job=~\"$job\", instance=~\"$instance\", ipNetToMediaNetAddress=~\"$ip_filter\"}) or (ipNetToMediaPhysAddress{job=~\"$job\", instance=~\"$instance\", ipNetToMediaNetAddress=~\"$ip_filter\"} * 0)",
+          "format": "table",
+          "instant": true,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "",
+          "refId": "A"
+        }
+      ],
+      "timeFrom": null,
+      "timeShift": null,
+      "title": "IP ↔ MAC 对应表",
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "app": true,
+              "env": true,
+              "job": true,
+              "project": true,
+              "team": true
+            },
+            "indexByName": {
+              "ipNetToMediaNetAddress": 0,
+              "ipNetToMediaPhysAddress": 1,
+              "Value": 2,
+              "instance": 3,
+              "ipNetToMediaIfIndex": 4,
+              "Time": 5,
+              "__name__": 6,
+              "app": 7,
+              "env": 8,
+              "job": 9,
+              "project": 10,
+              "team": 11
+            },
+            "renameByName": {
+              "Value": "类型",
+              "instance": "交换机",
+              "ipNetToMediaIfIndex": "接口索引",
+              "ipNetToMediaNetAddress": "IP",
+              "ipNetToMediaPhysAddress": "MAC"
+            }
+          }
+        }
+      ],
+      "type": "table"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "ARP 表条目按类型分布（横向条形图，长度=条目数，可直接比出各类型量级）：dynamic=动态学习（正常业务条目，会随老化增删）、static=设备侧静态绑定（不老化，变更需人工核对）、invalid=已标记失效但未老化（正常应很快消失，长期残留需关注）、other=其他。总数骤降通常是 ARP 表读取失败（团体名/ACL 调整）或网段内主机大面积离线，而不是真的没有终端；某类型数量异常增长时，结合下方「重复 MAC 检测」与左侧「IP ↔ MAC 对应表」进一步定位。",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "custom": {},
+          "mappings": [],
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "id": 4,
+      "interval": null,
+      "links": [],
+      "options": {
+        "displayMode": "gradient",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": true
+        },
+        "showUnfilled": true
+      },
+      "pluginVersion": "7.1.4",
+      "targets": [
+        {
+          "datasource": "Prometheus",
+          "expr": "count(ipNetToMediaType{job=~\"$job\", instance=~\"$instance\"} == 3) or vector(0)",
+          "format": "time_series",
+          "instant": true,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "dynamic 动态学习",
+          "refId": "A"
+        },
+        {
+          "datasource": "Prometheus",
+          "expr": "count(ipNetToMediaType{job=~\"$job\", instance=~\"$instance\"} == 4) or vector(0)",
+          "format": "time_series",
+          "instant": true,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "static 静态绑定",
+          "refId": "B"
+        },
+        {
+          "datasource": "Prometheus",
+          "expr": "count(ipNetToMediaType{job=~\"$job\", instance=~\"$instance\"} == 2) or vector(0)",
+          "format": "time_series",
+          "instant": true,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "invalid 已失效",
+          "refId": "C"
+        },
+        {
+          "datasource": "Prometheus",
+          "expr": "count(ipNetToMediaType{job=~\"$job\", instance=~\"$instance\"} == 1) or vector(0)",
+          "format": "time_series",
+          "instant": true,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "other 其他",
+          "refId": "D"
+        }
+      ],
+      "timeFrom": null,
+      "timeShift": null,
+      "title": "ARP 条目统计（按类型）",
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "app": true,
+              "env": true,
+              "job": true,
+              "project": true,
+              "team": true
+            },
+            "indexByName": {},
+            "renameByName": {}
+          }
+        }
+      ],
+      "type": "bargauge"
+    },
+    {
+      "columns": [],
+      "datasource": "Prometheus",
+      "description": "IP 冲突 / MAC 仿冒线索：先按 (IP, MAC) 去重，再统计每个 MAC 被多少个不同的 IP 引用，只列出 > 1 的 MAC（同一 MAC 在多台交换机重复出现不会被误判）。正常网络本表应为空；一旦有行，说明同一个 MAC 绑定了多个 IP（常见于 IP 冲突、MAC 仿冒，或代理 ARP / VRRP 等特殊场景）。定位到可疑 MAC 后，用左侧主表按 MAC 列排序，即可看到它涉及的全部 IP；再用下方「接口索引 → 接口名对照」把接口索引换算成端口，就能找到接入位置。注意：虚拟化环境里同一 MAC 出现在多个 IP 上有时是正常的（如 VRRP 虚地址、容器迁移中间态），需结合业务判断。",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": null
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "重复 IP 数"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 100
+              },
+              {
+                "id": "custom.displayMode",
+                "value": "color-background"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      },
+      "id": 3,
+      "interval": null,
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "displayName": "重复 IP 数",
+            "desc": true
+          }
+        ]
+      },
+      "pluginVersion": "7.1.4",
+      "targets": [
+        {
+          "datasource": "Prometheus",
+          "expr": "count by (ipNetToMediaPhysAddress) (count by (ipNetToMediaNetAddress, ipNetToMediaPhysAddress) (ipNetToMediaPhysAddress{job=~\"$job\", instance=~\"$instance\"})) > 1",
+          "format": "table",
+          "instant": true,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "",
+          "refId": "A"
+        }
+      ],
+      "timeFrom": null,
+      "timeShift": null,
+      "title": "重复 MAC 检测（IP 冲突）",
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "app": true,
+              "env": true,
+              "job": true,
+              "project": true,
+              "team": true
+            },
+            "indexByName": {
+              "ipNetToMediaPhysAddress": 0,
+              "Value": 1,
+              "Time": 2,
+              "__name__": 3,
+              "app": 4,
+              "env": 5,
+              "job": 6,
+              "project": 7,
+              "team": 8
+            },
+            "renameByName": {
+              "Value": "重复 IP 数",
+              "ipNetToMediaPhysAddress": "MAC"
+            }
+          }
+        }
+      ],
+      "type": "table"
+    },
+    {
+      "columns": [],
+      "datasource": "Prometheus",
+      "description": "接口索引 → 接口名对照表：把 ifIndex 换算成交换机上的实际端口名（如 GigabitEthernet0/0/1）。主表的「接口索引」列只是一串数字，用本表即可定位该 IP/MAC 从哪个物理口接入；也可反过来按接口名筛选，看某端口下挂了哪些 IP。数据源为 ifDescr（本环境是独立字符串指标，值恒 1、接口名在同名标签、接口索引在 ifIndex 标签）。点「接口索引」列头可排序；若接口名为空，说明设备未上报该 OID 或 snmp_exporter 模块未 walk 到 ifDescr。",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": null
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "接口索引"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 90
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 16
+      },
+      "id": 2,
+      "interval": null,
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "displayName": "接口索引",
+            "desc": false
+          }
+        ]
+      },
+      "pluginVersion": "7.1.4",
+      "targets": [
+        {
+          "datasource": "Prometheus",
+          "expr": "ifDescr{job=~\"$job\", instance=~\"$instance\"}",
+          "format": "table",
+          "instant": true,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "",
+          "refId": "A"
+        }
+      ],
+      "timeFrom": null,
+      "timeShift": null,
+      "title": "接口索引 → 接口名对照",
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Value": true,
+              "__name__": true,
+              "app": true,
+              "env": true,
+              "job": true,
+              "project": true,
+              "team": true
+            },
+            "indexByName": {
+              "ifIndex": 0,
+              "ifDescr": 1,
+              "instance": 2,
+              "Time": 3,
+              "Value": 4,
+              "__name__": 5,
+              "app": 6,
+              "env": 7,
+              "job": 8,
+              "project": 9,
+              "team": 10
+            },
+            "renameByName": {
+              "ifDescr": "接口名",
+              "ifIndex": "接口索引",
+              "instance": "交换机"
+            }
+          }
+        }
+      ],
+      "type": "table"
+    },
+    {
+      "columns": [],
+      "datasource": "Prometheus",
+      "description": "IP → 接入交换机物理端口。数据由采集脚本 mac_monitor.sh 在设备侧一次性 join 产出：它同时读取 ARP 表（ipNetToMediaPhysAddress，得到 IP↔MAC）、FDB（dot1qTpFdbPort，得到 MAC→桥端口）、桥端口映射（dot1dBasePortIfIndex）与接口名（ifDescr），输出 network_ip_port_entry{device,ip,mac,ifdescr,ifindex,vlan}。必须在采集端算而不能用 PromQL 推算的原因有两个：①dot1qTpFdbPort 的桥端口号在【值】里、dot1dBasePortIfIndex 的桥端口在【标签】里，PromQL 只能按标签匹配、无法把值转成标签；②同一 MAC 会被多台交换机经上联口级联学到、且一个 MAC 可能对应多个 IP，属于多对多关系，PromQL 向量匹配不支持（会直接报 many-to-one 错误）。列含义：IP/MAC=地址对应；接入交换机=device（真正学到该 MAC 的设备管理地址）；接入端口=ifdescr（物理口名，如 GigabitEthernet1/0/28）；VLAN=FDB 所属 VLAN；接口索引=ifindex（设备本地编号，跨设备不可比）。**注意**：同一 MAC 在多台交换机被学到时会出现多行——端口为上联口的那几行是级联透传学习、不是真实接入点，应取端口名不是上联口的那一行。依赖：需 mac_monitor.sh 已覆盖目标交换机并成功推送到 Pushgateway（该脚本默认 10 分钟一轮）。整表为空时，先确认脚本 SWITCHES 含目标设备、且 Pushgateway 上存在 network_ip_port_entry。",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": null
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "IP"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 150
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "MAC"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 175
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "VLAN"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "接口索引"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 90
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 24
+      },
+      "id": 5,
+      "interval": null,
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "displayName": "IP",
+            "desc": false
+          }
+        ]
+      },
+      "pluginVersion": "7.1.4",
+      "targets": [
+        {
+          "datasource": "Prometheus",
+          "expr": "network_ip_port_entry{ip=~\"$ip_filter\"}",
+          "format": "table",
+          "instant": true,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "",
+          "refId": "A"
+        }
+      ],
+      "timeFrom": null,
+      "timeShift": null,
+      "title": "IP → 接入交换机端口",
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "job": true,
+              "instance": true,
+              "exported_job": true,
+              "exported_instance": true,
+              "app": true,
+              "env": true,
+              "project": true,
+              "team": true,
+              "Value": true
+            },
+            "indexByName": {
+              "ip": 0,
+              "mac": 1,
+              "device": 2,
+              "ifdescr": 3,
+              "vlan": 4,
+              "ifindex": 5,
+              "Value": 6,
+              "Time": 7,
+              "__name__": 8,
+              "job": 9,
+              "instance": 10,
+              "exported_job": 11,
+              "exported_instance": 12,
+              "app": 13,
+              "env": 14,
+              "project": 15,
+              "team": 16
+            },
+            "renameByName": {
+              "ip": "IP",
+              "mac": "MAC",
+              "device": "接入交换机",
+              "ifdescr": "接入端口",
+              "vlan": "VLAN",
+              "ifindex": "接口索引"
+            }
+          }
+        }
+      ],
+      "type": "table"
+    }
+  ],
+  "refresh": "2m",
+  "schemaVersion": 26,
+  "style": "dark",
+  "tags": [
+    "SNMP",
+    "华为",
+    "交换机",
+    "IP-MAC"
+  ],
+  "templating": {
+    "list": [
+      {
+        "allValue": "consul-snmp_exporter",
+        "current": {
+          "selected": true,
+          "text": "consul-snmp_exporter",
+          "value": "consul-snmp_exporter"
+        },
+        "datasource": "Prometheus",
+        "definition": "label_values(up{job=~\"consul-snmp_exporter\"}, job)",
+        "hide": 2,
+        "includeAll": false,
+        "label": "job",
+        "multi": false,
+        "name": "job",
+        "options": [],
+        "query": "label_values(up{job=~\"consul-snmp_exporter\"}, job)",
+        "refresh": 2,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 1,
+        "tagValuesQuery": "",
+        "tags": [],
+        "tagsQuery": "",
+        "type": "query",
+        "useTags": false
+      },
+      {
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        },
+        "datasource": "Prometheus",
+        "definition": "label_values(up{job=~\"$job\", app=~\"huawei-.*\"}, instance)",
+        "hide": 0,
+        "includeAll": true,
+        "label": "交换机",
+        "multi": false,
+        "name": "instance",
+        "options": [],
+        "query": "label_values(up{job=~\"$job\", app=~\"huawei-.*\"}, instance)",
+        "refresh": 2,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 3,
+        "tagValuesQuery": "",
+        "tags": [],
+        "tagsQuery": "",
+        "type": "query",
+        "useTags": false
+      },
+      {
+        "current": {
+          "selected": true,
+          "text": ".*",
+          "value": ".*"
+        },
+        "hide": 0,
+        "label": "IP 过滤",
+        "name": "ip_filter",
+        "options": [
+          {
+            "selected": true,
+            "text": ".*",
+            "value": ".*"
+          }
+        ],
+        "query": ".*",
+        "skipUrlSync": false,
+        "type": "textbox"
+      }
+    ]
+  },
+  "time": {
+    "from": "now-3h",
+    "to": "now"
+  },
+  "timepicker": {
+    "refresh_intervals": [
+      "2m",
+      "5m",
+      "15m",
+      "30m",
+      "1h",
+      "2h",
+      "1d"
+    ],
+    "time_options": [
+      "5m",
+      "15m",
+      "1h",
+      "6h",
+      "12h",
+      "24h",
+      "2d",
+      "7d",
+      "30d"
+    ]
+  },
+  "timezone": "browser",
+  "title": "IP ↔ MAC 对应表（华为交换机）",
+  "uid": "huawei-ip-mac-12489",
+  "version": 1
+}
