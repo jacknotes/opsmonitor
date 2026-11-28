@@ -1,0 +1,578 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": "-- Grafana --",
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "description": "OS MAC 地址资产台账，适配 Grafana 7.1.4（schemaVersion 26）。指标口径说明：1) 本仪表盘有两个互相独立的数据源——node_network_info 来自 Exporter 抓取（典型为 node_exporter，经 Consul 注册，标签 address/device/instance，address 即 MAC，兼容任意抓取该指标的 job），network_interface_mac_address 来自 PushGateway（标签 exported_instance/ip/mac，由脚本推送）；两者主机覆盖面可能不一致，无法互相替换，只能互为补充；2) 两者都是恒为 1 的 info 型指标，查询统一用 avg() 聚合到标签维度，并在表格转换里隐藏 Time/Value 列，仅展示标签即资产信息；3) PushGateway 的数据不会自动过期，主机报废或脚本停推后旧记录仍会留在表格里，出现已下线主机属正常现象，需在推送端显式清理，不要按表格行数推算在线主机数；4) Exporter 抓取侧默认只看 eth.* 物理网卡（可通过顶部「网卡设备」变量切换到 ens/bond/em 等），lo 的全零 MAC 无资产价值且会制造冲突误报，已排除；5) 「MAC 冲突数」卡片统计同一 MAC 出现在多个实例上的情况，大于 0 变红，常见原因是克隆虚拟机未重新生成 MAC 或 bond 主备口共用 MAC（后者属正常，需按 device 判断排除误报）；6) 两张表格并排两列展示，按 instance/ip 排序，列宽固定 300，时间范围默认 6h——info 指标变化极慢，更长时间无意义。范围说明：PushGateway 表不跟随 job 变量过滤（推送 job 与 Consul 抓取 job 命名空间不同）。",
+  "editable": true,
+  "gnetId": null,
+  "graphTooltip": 1,
+  "links": [],
+  "panels": [
+    {
+      "collapsed": false,
+      "datasource": null,
+      "description": "资产规模与健康一览：Exporter 抓取侧主机数/网卡数、PushGateway 侧主机数、跨实例 MAC 冲突（4 张卡片，均带迷你趋势线）",
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "id": 100,
+      "panels": [],
+      "title": "概览 Overview",
+      "type": "row"
+    },
+    {
+      "cacheTimeout": null,
+      "datasource": "Prometheus",
+      "description": "Exporter 抓取侧上报 MAC 信息的主机数（按 instance 去重，跟随顶部 job 与「网卡设备」变量过滤，适用于任意抓取 node_network_info 的 job）。骤降通常是一批机器的 exporter 抓取失败或 Consul 注销，先查「Like Unix Mac Address」表少了哪些 instance，再去对照 up 指标定位。",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 0,
+        "y": 1
+      },
+      "id": 1,
+      "interval": null,
+      "links": [],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "pluginVersion": "7.1.4",
+      "targets": [
+        {
+          "expr": "count(avg by (instance) (node_network_info{job=~\"$job\", device=~\"$device\"})) or vector(0)",
+          "format": "time_series",
+          "instant": false,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "主机数",
+          "refId": "A"
+        }
+      ],
+      "title": "Exporter 主机数",
+      "type": "stat"
+    },
+    {
+      "cacheTimeout": null,
+      "datasource": "Prometheus",
+      "description": "Exporter 抓取侧上报的网卡条目总数（主机数 × 每台网卡数，跟随 job 与「网卡设备」变量过滤）。主机数平稳而网卡数下降，常见于网卡改名（eth0→ens192）、bond 合并或虚拟网卡被删除；网卡数远高于主机数×预期网卡数时，检查是否混入了 veth/docker 等虚拟设备。",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 6,
+        "y": 1
+      },
+      "id": 2,
+      "interval": null,
+      "links": [],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "pluginVersion": "7.1.4",
+      "targets": [
+        {
+          "expr": "count(node_network_info{job=~\"$job\", device=~\"$device\"}) or vector(0)",
+          "format": "time_series",
+          "instant": false,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "网卡数",
+          "refId": "A"
+        }
+      ],
+      "title": "Exporter 网卡数",
+      "type": "stat"
+    },
+    {
+      "cacheTimeout": null,
+      "datasource": "Prometheus",
+      "description": "PushGateway 侧有 MAC 记录的实例数（按 exported_instance 去重）。注意 PushGateway 记录不会自动过期，停推主机的旧数据仍会被计入，本卡片只增不减不代表在线数，需结合推送端清理策略解读。",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 12,
+        "y": 1
+      },
+      "id": 3,
+      "interval": null,
+      "links": [],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "pluginVersion": "7.1.4",
+      "targets": [
+        {
+          "expr": "count(avg by (exported_instance) (network_interface_mac_address)) or vector(0)",
+          "format": "time_series",
+          "instant": false,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "PushGateway 主机数",
+          "refId": "A"
+        }
+      ],
+      "title": "PushGateway 主机数",
+      "type": "stat"
+    },
+    {
+      "cacheTimeout": null,
+      "datasource": "Prometheus",
+      "description": "两个数据源合并统计：同一 MAC 出现在多个实例上的 MAC 去重个数（Exporter 抓取侧按 address 跨 instance 计数 + PushGateway 侧按 mac 跨 exported_instance 计数）。0=正常（绿），>0 变红。常见原因：克隆虚拟机未重新生成 MAC（需整改）、bond 主备口共用同一 MAC（属正常，在「网卡设备」变量里排除 bond 类设备后复看即可排除误报）。",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 18,
+        "y": 1
+      },
+      "id": 4,
+      "interval": null,
+      "links": [],
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "pluginVersion": "7.1.4",
+      "targets": [
+        {
+          "expr": "(count(count by (address) (node_network_info{job=~\"$job\", device=~\"$device\"}) > 1) or vector(0)) + (count(count by (mac) (network_interface_mac_address) > 1) or vector(0))",
+          "format": "time_series",
+          "instant": false,
+          "interval": "",
+          "intervalFactor": 1,
+          "legendFormat": "冲突 MAC 数",
+          "refId": "A"
+        }
+      ],
+      "title": "MAC 冲突数",
+      "type": "stat"
+    },
+    {
+      "collapsed": false,
+      "datasource": null,
+      "description": "Consul 抓取（node_exporter 等任意 job）视角的网卡 MAC 台账，标签：instance / device / address(MAC)，跟随顶部 job 变量切换任意抓取任务",
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 6
+      },
+      "id": 150,
+      "panels": [],
+      "title": "Exporter 抓取",
+      "type": "row"
+    },
+    {
+      "datasource": null,
+      "description": "瞬时快照：Exporter 采集的网卡 MAC 台账，按 instance 排序。address 列即 MAC 地址，device 列区分网卡名。行数异常增多时优先检查是否把 veth/docker 虚拟网卡纳入了「网卡设备」变量的 All 范围；某台主机整行消失说明其 exporter 抓取失败或已从 Consul 注销，与顶部「Exporter 主机数」骤降对应。同 MAC 出现在多行且 instance 不同即冲突，结合顶部「MAC 冲突数」卡片定位。",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": null
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 300
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 16,
+        "w": 12,
+        "x": 0,
+        "y": 7
+      },
+      "id": 41,
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": false,
+            "displayName": "instance"
+          }
+        ]
+      },
+      "pluginVersion": "7.1.4",
+      "targets": [
+        {
+          "expr": "avg(node_network_info{device=~\"$device\", job=~\"$job\"}) by (instance, device, address)",
+          "format": "table",
+          "instant": true,
+          "interval": "",
+          "legendFormat": "",
+          "refId": "A"
+        }
+      ],
+      "timeFrom": null,
+      "timeShift": null,
+      "title": "Like Unix Mac Address",
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Value": true
+            },
+            "indexByName": {
+              "Time": 3,
+              "Value": 4,
+              "address": 2,
+              "device": 1,
+              "instance": 0
+            },
+            "renameByName": {}
+          }
+        }
+      ],
+      "type": "table"
+    },
+    {
+      "collapsed": false,
+      "datasource": null,
+      "description": "PushGateway（脚本推送）视角的网卡 MAC 台账，标签：exported_instance / ip / mac，与 Exporter 抓取侧互相独立",
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 6
+      },
+      "id": 160,
+      "panels": [],
+      "title": "PushGateway",
+      "type": "row"
+    },
+    {
+      "datasource": null,
+      "description": "瞬时快照：PushGateway 推送的 MAC 台账，按 ip 排序。与左侧 Exporter 抓取表互补：覆盖未接入 Consul 的机器，也包含已停推但未清理的过期记录（PushGateway 不自动过期，报废主机不会消失）。mac 列在多个 exported_instance 上重复即冲突，克隆虚拟机场景常在这里首先暴露。两表对同一台主机的 MAC 不一致时，以 exporter 实时采集为准，PushGateway 侧多为旧值。",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": null
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 300
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 16,
+        "w": 12,
+        "x": 12,
+        "y": 7
+      },
+      "id": 42,
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": false,
+            "displayName": "ip"
+          }
+        ]
+      },
+      "pluginVersion": "7.1.4",
+      "targets": [
+        {
+          "expr": "avg(network_interface_mac_address) by (exported_instance, ip, mac)",
+          "format": "table",
+          "instant": true,
+          "interval": "",
+          "legendFormat": "",
+          "refId": "A"
+        }
+      ],
+      "timeFrom": null,
+      "timeShift": null,
+      "title": "PushGateway Mac Address",
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Value": true
+            },
+            "indexByName": {
+              "Time": 3,
+              "Value": 4,
+              "exported_instance": 0,
+              "ip": 1,
+              "mac": 2
+            },
+            "renameByName": {}
+          }
+        }
+      ],
+      "type": "table"
+    }
+  ],
+  "refresh": "5m",
+  "schemaVersion": 26,
+  "style": "dark",
+  "tags": [
+    "MacAddress",
+    "资产"
+  ],
+  "templating": {
+    "list": [
+      {
+        "allValue": null,
+        "current": {
+          "selected": true,
+          "text": "consul-node_exporter",
+          "value": "consul-node_exporter"
+        },
+        "datasource": "Prometheus",
+        "definition": "label_values(up{job=~\".*consul_aliyun-node_exporter|.*consul-node_exporter.*\"},job)",
+        "hide": 0,
+        "includeAll": false,
+        "label": "job",
+        "multi": false,
+        "name": "job",
+        "options": [],
+        "query": "label_values(up{job=~\".*consul_aliyun-node_exporter|.*consul-node_exporter.*\"},job)",
+        "refresh": 1,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 1,
+        "tagValuesQuery": "",
+        "tags": [],
+        "tagsQuery": "",
+        "type": "query",
+        "useTags": false
+      },
+      {
+        "allValue": "eth.*",
+        "current": null,
+        "datasource": "Prometheus",
+        "definition": "label_values(node_network_info{job=~\"$job\"},device)",
+        "hide": 0,
+        "includeAll": true,
+        "label": "网卡设备",
+        "multi": false,
+        "name": "device",
+        "options": [],
+        "query": "label_values(node_network_info{job=~\"$job\"},device)",
+        "refresh": 2,
+        "regex": "/^(eth|ens|eno|em|bond)/",
+        "skipUrlSync": false,
+        "sort": 1,
+        "tagValuesQuery": "",
+        "tags": [],
+        "tagsQuery": "",
+        "type": "query",
+        "useTags": false
+      }
+    ]
+  },
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timepicker": {
+    "refresh_intervals": [
+      "5s",
+      "10s",
+      "30s",
+      "1m",
+      "5m",
+      "15m",
+      "30m",
+      "1h",
+      "2h",
+      "1d"
+    ]
+  },
+  "timezone": "browser",
+  "title": "OS MacAddress (Optimized)",
+  "uid": "macaddress-opt-0001",
+  "version": 1
+}
